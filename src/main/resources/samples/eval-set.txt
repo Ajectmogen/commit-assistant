@@ -1,0 +1,457 @@
+# 评测集：每块以 "### expected: <type>" 开头，可选 "### note: <补充说明>"，随后是 diff
+# 运行方式：POST /api/eval，或前端页面点"跑评测"
+# 扩充方式：把你仓库里真实的历史提交 + 对应 diff 追加在后面即可
+#
+# 两个指标：
+#   validRate    产物是否符合 Conventional Commits（能不能直接用）
+#   typeAccuracy type 是否与期望一致（改得对不对）
+
+### expected: fix
+### note: 修复订单结算时金额为空导致的空指针
+diff --git a/src/main/java/com/demo/order/OrderService.java b/src/main/java/com/demo/order/OrderService.java
+--- a/src/main/java/com/demo/order/OrderService.java
++++ b/src/main/java/com/demo/order/OrderService.java
+@@ -42,7 +42,9 @@ public class OrderService {
+     public BigDecimal settle(Order order) {
+-        return order.getAmount().multiply(rate);
++        if (order.getAmount() == null) {
++            throw new BizException("订单金额为空，无法结算");
++        }
++        return order.getAmount().multiply(rate);
+     }
+
+### expected: feat
+### note: 新增优惠券批量导出接口
+diff --git a/src/main/java/com/demo/coupon/CouponExportController.java b/src/main/java/com/demo/coupon/CouponExportController.java
+--- /dev/null
++++ b/src/main/java/com/demo/coupon/CouponExportController.java
+@@ -0,0 +1,18 @@
++package com.demo.coupon;
++
++import org.springframework.web.bind.annotation.GetMapping;
++import org.springframework.web.bind.annotation.RestController;
++
++@RestController
++public class CouponExportController {
++    @GetMapping("/api/coupon/export")
++    public void export() {
++        // 导出全部优惠券
++    }
++}
+
+### expected: refactor
+### note: 重构订单校验逻辑，抽取独立方法
+diff --git a/src/main/java/com/demo/order/OrderValidator.java b/src/main/java/com/demo/order/OrderValidator.java
+--- a/src/main/java/com/demo/order/OrderValidator.java
++++ b/src/main/java/com/demo/order/OrderValidator.java
+@@ -18,12 +18,16 @@ public class OrderValidator {
+     public void validate(Order order) {
+-        if (order.getItems().isEmpty()) {
+-            throw new BizException("订单为空");
+-        }
+-        if (order.getAmount().signum() <= 0) {
+-            throw new BizException("金额非法");
+-        }
++        checkItems(order);
++        checkAmount(order);
++    }
++
++    private void checkItems(Order order) {
++        Assert.notEmpty(order.getItems(), "订单为空");
++    }
++
++    private void checkAmount(Order order) {
++        Assert.isTrue(order.getAmount().signum() > 0, "金额非法");
+     }
+
+### expected: perf
+### note: 优化商品详情查询，减少一次数据库往返
+diff --git a/src/main/java/com/demo/product/ProductQueryService.java b/src/main/java/com/demo/product/ProductQueryService.java
+--- a/src/main/java/com/demo/product/ProductQueryService.java
++++ b/src/main/java/com/demo/product/ProductQueryService.java
+@@ -25,8 +25,7 @@ public class ProductQueryService {
+     public ProductDetail detail(Long id) {
+-        Product product = productMapper.selectById(id);
+-        List<Sku> skus = skuMapper.selectByProductId(id);
++        ProductDetail detail = productMapper.selectDetailWithSkus(id);
++        List<Sku> skus = detail.getSkus();
+         Price price = priceService.calc(product);
+-        return new ProductDetail(product, skus, price);
++        return detail.withPrice(price);
+     }
+
+### expected: test
+### note: 补充订单状态机单元测试
+diff --git a/src/test/java/com/demo/order/OrderStateMachineTest.java b/src/test/java/com/demo/order/OrderStateMachineTest.java
+--- a/src/test/java/com/demo/order/OrderStateMachineTest.java
++++ b/src/test/java/com/demo/order/OrderStateMachineTest.java
+@@ -1,5 +1,14 @@ package com.demo.order;
+ import org.junit.jupiter.api.Test;
++import static org.assertj.core.api.Assertions.assertThat;
+ 
+ class OrderStateMachineTest {
++    @Test
++    void should_reject_pay_after_cancel() {
++        OrderStateMachine machine = new OrderStateMachine();
++        assertThat(machine.canTransit(CANCELLED, PAID)).isFalse();
++    }
+ }
+
+### expected: docs
+### note: 更新 README 的本地部署说明
+diff --git a/README.md b/README.md
+--- a/README.md
++++ b/README.md
+@@ -12,6 +12,12 @@
+ ## 本地启动
++
++1. 安装 JDK 17 与 Maven；
++2. 启动 Ollama 并 pull 模型：
++   `ollama serve && ollama pull qwen2.5-coder:7b`；
++3. `mvn spring-boot:run`，访问 http://localhost:8080 。
++
+ ## 目录结构
+
+### expected: build
+### note: 升级 Spring Boot 依赖版本
+diff --git a/pom.xml b/pom.xml
+--- a/pom.xml
++++ b/pom.xml
+@@ -8,7 +8,7 @@
+     <parent>
+         <groupId>org.springframework.boot</groupId>
+         <artifactId>spring-boot-starter-parent</artifactId>
+-        <version>3.2.4</version>
++        <version>3.2.5</version>
+     </parent>
+
+### expected: ci
+### note: 调整 GitHub Actions 流水线，增加单测阶段
+diff --git a/.github/workflows/ci.yml b/.github/workflows/ci.yml
+--- a/.github/workflows/ci.yml
++++ b/.github/workflows/ci.yml
+@@ -10,6 +10,9 @@ jobs:
+       - uses: actions/checkout@v4
+       - uses: actions/setup-java@v4
+         with:
+           java-version: '17'
++      - name: Run tests
++        run: mvn -B test
+       - name: Build
+         run: mvn -B package -DskipTests
+
+### expected: style
+### note: 仅调整缩进与空白，无逻辑变更
+diff --git a/src/main/java/com/demo/common/IdUtils.java b/src/main/java/com/demo/common/IdUtils.java
+--- a/src/main/java/com/demo/common/IdUtils.java
++++ b/src/main/java/com/demo/common/IdUtils.java
+@@ -5,7 +5,7 @@ public final class IdUtils {
+-	public static String next() {
+-	    return UUID.randomUUID().toString();
+-	}
++    public static String next() {
++        return UUID.randomUUID().toString();
++    }
+
+### expected: feat
+### note: 新增 Redis 配置类支持自定义序列化
+diff --git a/src/main/java/com/demo/config/RedisConfig.java b/src/main/java/com/demo/config/RedisConfig.java
+--- /dev/null
++++ b/src/main/java/com/demo/config/RedisConfig.java
+@@ -0,0 +1,21 @@
++package com.demo.config;
++
++import org.springframework.context.annotation.Bean;
++import org.springframework.context.annotation.Configuration;
++import org.springframework.data.redis.core.RedisTemplate;
++
++@Configuration
++public class RedisConfig {
++    @Bean
++    public RedisTemplate<String, Object> redisTemplate() {
++        return new RedisTemplate<>();
++    }
++}
+
+### expected: fix
+### note: 修复并发计数丢失，改用原子类
+diff --git a/src/main/java/com/demo/metric/Counter.java b/src/main/java/com/demo/metric/Counter.java
+--- a/src/main/java/com/demo/metric/Counter.java
++++ b/src/main/java/com/demo/metric/Counter.java
+@@ -4,9 +4,11 @@ package com.demo.metric;
++import java.util.concurrent.atomic.LongAdder;
++
+ public class Counter {
+-    private long count;
++    private final LongAdder count = new LongAdder();
+     public void inc() {
+-        count++;
++        count.increment();
+     }
+
+### expected: chore
+### note: 清理无用 import 与临时文件
+diff --git a/src/main/java/com/demo/common/StringUtils.java b/src/main/java/com/demo/common/StringUtils.java
+--- a/src/main/java/com/demo/common/StringUtils.java
++++ b/src/main/java/com/demo/common/StringUtils.java
+@@ -1,8 +1,6 @@ package com.demo.common;
+-import java.util.List;
+-import java.util.Map;
+ public final class StringUtils {
+     private StringUtils() {
+     }
+
+### expected: feat
+### note: 支持按租户维度做限流
+diff --git a/src/main/java/com/demo/gateway/TenantRateLimiter.java b/src/main/java/com/demo/gateway/TenantRateLimiter.java
+--- a/src/main/java/com/demo/gateway/TenantRateLimiter.java
++++ b/src/main/java/com/demo/gateway/TenantRateLimiter.java
+@@ -10,3 +10,10 @@ public class TenantRateLimiter {
++    public boolean tryAcquire(String tenantId) {
++        RateLimiter limiter = limiterOf(tenantId);
++        return limiter.tryAcquire();
++    }
++
++    private RateLimiter limiterOf(String tenantId) {
++        return limiters.computeIfAbsent(tenantId, k -> RateLimiter.create(qps));
++    }
+
+### expected: fix
+### note: 修复分页偏移量计算错误导致重复数据
+diff --git a/src/main/java/com/demo/common/PageQuery.java b/src/main/java/com/demo/common/PageQuery.java
+--- a/src/main/java/com/demo/common/PageQuery.java
++++ b/src/main/java/com/demo/common/PageQuery.java
+@@ -8,5 +8,5 @@ public record PageQuery(int page, int size) {
+     public int offset() {
+-        return page * size;
++        return (page - 1) * size;
+     }
+
+### expected: refactor
+### note: 重命名并抽取接口，行为不变
+diff --git a/src/main/java/com/demo/pay/PaymentGateway.java b/src/main/java/com/demo/pay/PaymentGateway.java
+--- a/src/main/java/com/demo/pay/AlipayWrapper.java
++++ b/src/main/java/com/demo/pay/PaymentGateway.java
+@@ -3,7 +3,7 @@ package com.demo.pay;
+-public class AlipayWrapper {
++public class PaymentGateway {
+     public PayResult pay(PayRequest request) {
+         return client.call(request);
+
+### expected: perf
+### note: 优化性能：批量查询替代循环单查，消除 N+1
+diff --git a/src/main/java/com/demo/order/OrderQueryService.java b/src/main/java/com/demo/order/OrderQueryService.java
+--- a/src/main/java/com/demo/order/OrderQueryService.java
++++ b/src/main/java/com/demo/order/OrderQueryService.java
+@@ -20,7 +20,8 @@ public class OrderQueryService {
+     public List<OrderVo> list(List<Long> ids) {
+-        return ids.stream().map(id -> toVo(mapper.selectById(id))).toList();
++        List<Order> orders = mapper.selectBatchIds(ids);
++        Map<Long, User> users = userMapper.selectBatchIds(userIds(orders));
++        return orders.stream().map(o -> toVo(o, users)).toList();
+     }
+
+### expected: feat
+### note: 新增每日对账定时任务
+diff --git a/src/main/java/com/demo/finance/ReconcileJob.java b/src/main/java/com/demo/finance/ReconcileJob.java
+--- /dev/null
++++ b/src/main/java/com/demo/finance/ReconcileJob.java
+@@ -0,0 +1,16 @@
++package com.demo.finance;
++
++import org.springframework.scheduling.annotation.Scheduled;
++import org.springframework.stereotype.Component;
++
++@Component
++public class ReconcileJob {
++    @Scheduled(cron = "0 30 2 * * ?")
++    public void run() {
++        // 每日对账
++    }
++}
+
+### expected: fix
+### note: 修复异常被吞导致失败无日志
+diff --git a/src/main/java/com/demo/mq/OrderConsumer.java b/src/main/java/com/demo/mq/OrderConsumer.java
+--- a/src/main/java/com/demo/mq/OrderConsumer.java
++++ b/src/main/java/com/demo/mq/OrderConsumer.java
+@@ -15,6 +15,7 @@ public class OrderConsumer {
+         try {
+             handler.handle(msg);
+         } catch (Exception e) {
+-            // ignore
++            log.error("订单消息处理失败, msgId={}", msg.getId(), e);
++            throw new MqRetryException(e);
+         }
+     }
+
+### expected: test
+### note: 新增参数化测试覆盖多种金额边界
+diff --git a/src/test/java/com/demo/order/AmountTest.java b/src/test/java/com/demo/order/AmountTest.java
+--- a/src/test/java/com/demo/order/AmountTest.java
++++ b/src/test/java/com/demo/order/AmountTest.java
+@@ -1,4 +1,12 @@
++import org.junit.jupiter.params.ParameterizedTest;
++import org.junit.jupiter.params.provider.ValueSource;
++
+ class AmountTest {
++    @ParameterizedTest
++    @ValueSource(strings = {"0", "-1", "999999.99"})
++    void boundary(String amount) {
++        assertThatThrownBy(() -> calc(amount)).isInstanceOf(BizException.class);
++    }
+ }
+
+### expected: build
+### note: 添加 Lettuce 依赖用于 Redis 连接
+diff --git a/pom.xml b/pom.xml
+--- a/pom.xml
++++ b/pom.xml
+@@ -40,6 +40,10 @@
+     <dependencies>
++        <dependency>
++            <groupId>io.lettuce</groupId>
++            <artifactId>lettuce-core</artifactId>
++        </dependency>
+     </dependencies>
+
+### expected: feat
+### note: 新增订单事件消费者，处理支付成功后的履约
+diff --git a/src/main/java/com/demo/mq/PaymentSuccessConsumer.java b/src/main/java/com/demo/mq/PaymentSuccessConsumer.java
+--- /dev/null
++++ b/src/main/java/com/demo/mq/PaymentSuccessConsumer.java
+@@ -0,0 +1,14 @@
++package com.demo.mq;
++
++import org.springframework.stereotype.Component;
++
++@Component
++public class PaymentSuccessConsumer {
++    public void onMessage(PaymentSuccessEvent event) {
++        fulfillmentService.start(event.getOrderId());
++    }
++}
+
+### expected: fix
+### note: 修复锁顺序不一致导致的死锁
+diff --git a/src/main/java/com/demo/account/TransferService.java b/src/main/java/com/demo/account/TransferService.java
+--- a/src/main/java/com/demo/account/TransferService.java
++++ b/src/main/java/com/demo/account/TransferService.java
+@@ -12,8 +12,9 @@ public class TransferService {
+     public void transfer(long from, long to, BigDecimal amount) {
+-        lock(from);
+-        lock(to);
++        long first = Math.min(from, to);
++        long second = Math.max(from, to);
++        lock(first);
++        lock(second);
+         doTransfer(from, to, amount);
+     }
+
+### expected: refactor
+### note: 重构：用策略模式替换冗长的 if-else 分支
+diff --git a/src/main/java/com/demo/pay/PayStrategyFactory.java b/src/main/java/com/demo/pay/PayStrategyFactory.java
+--- a/src/main/java/com/demo/pay/PayService.java
++++ b/src/main/java/com/demo/pay/PayStrategyFactory.java
+@@ -20,12 +20,7 @@ public class PayService {
+-        if (channel == ALIPAY) {
+-            return alipay.pay(req);
+-        } else if (channel == WECHAT) {
+-            return wechat.pay(req);
+-        } else if (channel == UNIONPAY) {
+-            return unionpay.pay(req);
+-        }
+-        throw new BizException("不支持的渠道");
++        return strategies.get(channel).pay(req);
+
+### expected: docs
+### note: 补充核心方法注释
+diff --git a/src/main/java/com/demo/core/Scheduler.java b/src/main/java/com/demo/core/Scheduler.java
+--- a/src/main/java/com/demo/core/Scheduler.java
++++ b/src/main/java/com/demo/core/Scheduler.java
+@@ -8,6 +8,10 @@ public class Scheduler {
++    /**
++     * 按优先级取出下一个待执行任务。
++     * 队列为空时返回 null，调用方需自行判空。
++     */
+     public Task poll() {
+         return queue.poll();
+
+### expected: feat
+### note: 新增请求参数校验注解
+diff --git a/src/main/java/com/demo/api/CreateOrderRequest.java b/src/main/java/com/demo/api/CreateOrderRequest.java
+--- a/src/main/java/com/demo/api/CreateOrderRequest.java
++++ b/src/main/java/com/demo/api/CreateOrderRequest.java
+@@ -6,5 +6,8 @@ public record CreateOrderRequest(
++        @NotNull(message = "商品 ID 不能为空")
+         Long skuId,
++        @Min(value = 1, message = "数量至少为 1")
+         int quantity,
+         String remark) {
+
+### expected: fix
+### note: 修复 UTF-8 编码乱码
+diff --git a/src/main/java/com/demo/io/FileReader.java b/src/main/java/com/demo/io/FileReader.java
+--- a/src/main/java/com/demo/io/FileReader.java
++++ b/src/main/java/com/demo/io/FileReader.java
+@@ -6,6 +6,6 @@ public class FileReader {
+-        return new InputStreamReader(in);
++        return new InputStreamReader(in, StandardCharsets.UTF_8);
+     }
+
+### expected: ci
+### note: 流水线增加 Docker 镜像构建
+diff --git a/.github/workflows/release.yml b/.github/workflows/release.yml
+--- a/.github/workflows/release.yml
++++ b/.github/workflows/release.yml
+@@ -20,3 +20,7 @@ jobs:
+       - name: Build jar
+         run: mvn -B package -DskipTests
++      - name: Build image
++        run: docker build -t demo/app:${{ github.sha }} .
++      - name: Push image
++        run: docker push demo/app:${{ github.sha }}
+
+### expected: perf
+### note: 优化性能：避免循环内字符串拼接
+diff --git a/src/main/java/com/demo/report/CsvWriter.java b/src/main/java/com/demo/report/CsvWriter.java
+--- a/src/main/java/com/demo/report/CsvWriter.java
++++ b/src/main/java/com/demo/report/CsvWriter.java
+@@ -9,8 +9,9 @@ public class CsvWriter {
+     public String toCsv(List<Row> rows) {
+-        String out = "";
+-        for (Row row : rows) {
+-            out += row.toLine() + "\n";
++        StringBuilder out = new StringBuilder(rows.size() * 64);
++        for (Row row : rows) {
++            out.append(row.toLine()).append('\n');
++        }
++        return out.toString();
+-        }
+-        return out;
+     }
+
+### expected: feat
+### note: 新增重试次数可配置
+diff --git a/src/main/java/com/demo/config/RetryProperties.java b/src/main/java/com/demo/config/RetryProperties.java
+--- /dev/null
++++ b/src/main/java/com/demo/config/RetryProperties.java
+@@ -0,0 +1,12 @@
++package com.demo.config;
++
++import org.springframework.boot.context.properties.ConfigurationProperties;
++
++@ConfigurationProperties(prefix = "demo.retry")
++public record RetryProperties(int maxAttempts, long backoffMillis) {
++}
+
+### expected: chore
+### note: 统一日志级别配置，无业务变更
+diff --git a/src/main/resources/logback-spring.xml b/src/main/resources/logback-spring.xml
+--- a/src/main/resources/logback-spring.xml
++++ b/src/main/resources/logback-spring.xml
+@@ -4,3 +4,3 @@
+-    <root level="DEBUG">
++    <root level="INFO">
+         <appender-ref ref="CONSOLE"/>
+     </root>

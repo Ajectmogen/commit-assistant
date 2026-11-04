@@ -1,0 +1,62 @@
+server:
+  # 8080 在不少机器上已被占用（IDE、网关、其他 demo），这里用 8099 避免端口冲突
+  port: 8099
+  shutdown: graceful
+
+spring:
+  application:
+    name: commit-assistant
+  mvc:
+    async:
+      # SSE 需要比默认 30s 更长的超时，否则流式生成会被容器提前掐断
+      request-timeout: 300000
+
+commitcraft:
+  # mock：不联网、不装模型即可跑通全链路（方便 clone 后立刻看效果）
+  # ollama：本地私有化部署
+  # openai-compatible：DeepSeek / 通义 / Moonshot / vLLM 等任意兼容接口
+  provider: ollama
+
+  ollama:
+    base-url: http://localhost:11434
+    model: qwen2.5-coder:7b
+    embed-model: nomic-embed-text
+    temperature: 0.2
+    max-tokens: 400
+    timeout-seconds: 120
+
+  openai:
+    base-url: https://api.deepseek.com/v1
+    api-key: ${COMMITCRAFT_API_KEY:}
+    model: deepseek-chat
+    temperature: 0.2
+    max-tokens: 400
+    timeout-seconds: 60
+
+  retrieval:
+    # none / bm25 / hybrid（hybrid 需要 Ollama 提供 embedding，失败自动降级 bm25）
+    mode: bm25
+    top-k: 3
+    max-history: 500
+    # 留空则读取 classpath:samples/commit-history.txt；
+    # 也可指向 `git log --pretty=format:%s > history.txt` 导出的真实语料
+    history-path: ""
+
+  generation:
+    max-subject-length: 72
+    language: en
+    max-diff-chars: 6000
+    max-lines-per-file: 40
+    # 校验失败后允许的回灌修复次数
+    repair-attempts: 1
+    cache-enabled: true
+    cache-size: 256
+
+  security:
+    mask-secrets: true
+
+logging:
+  level:
+    com.commitcraft: INFO
+  pattern:
+    console: "%d{HH:mm:ss.SSS} %-5level [%thread] %logger{36} - %msg%n"

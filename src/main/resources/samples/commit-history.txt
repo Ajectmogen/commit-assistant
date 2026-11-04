@@ -1,0 +1,72 @@
+# 历史提交语料（few-shot 参考 + 检索库）
+# 格式：每行一条提交标题，与 `git log --pretty=format:%s` 的输出一致
+# 换成自己仓库的数据：git log --pretty=format:%s -n 500 > my-history.txt
+# 然后在 application.yml 里把 commitcraft.retrieval.history-path 指向它
+feat(order): 新增订单超时自动关单定时任务
+feat(order): support partial refund in order service
+fix(order): 修复订单金额为 null 时结算空指针
+fix(payment): 修复支付回调重复消费导致重复入账
+refactor(order): 抽取金额计算到 MoneyCalculator
+perf(product): 商品详情页缓存热点数据，QPS 从 800 提升到 2400
+feat(user): add login by SMS verification code
+fix(user): 修复 Token 过期后未刷新导致的 401 循环
+feat(cart): 购物车支持批量勾选删除
+fix(cart): 修复并发加购时数量覆盖的问题
+chore(deps): bump spring-boot from 3.2.4 to 3.2.5
+build(deps): 升级 mysql-connector-j 到 8.3.0
+ci: 新增 GitHub Actions 构建与单测流水线
+test(order): 补充订单状态机单元测试
+docs(readme): 补充本地启动与配置说明
+style: 统一代码缩进为 4 空格并移除多余空行
+refactor(gateway): 网关路由配置改为从 Nacos 动态拉取
+feat(gateway): 支持按租户维度做限流
+fix(gateway): 修复路由断言大小写敏感导致 404
+feat(coupon): 优惠券支持按品类叠加使用
+fix(coupon): 修复优惠券并发领取超发问题
+perf(coupon): 用 Lua 脚本合并库存校验与扣减，减少一次网络往返
+feat(seckill): 秒杀活动增加本地限流与排队令牌
+fix(seckill): 修复令牌桶预热不足导致的瞬时拒绝
+refactor(common): 统一全局异常处理与错误码
+feat(common): 新增分布式 ID 生成器
+fix(common): 修复雪花算法时钟回拨问题
+feat(auth): 接入 JWT 无状态鉴权
+fix(auth): 修复刷新令牌未做一次性失效的问题
+refactor(auth): 将权限校验下沉到拦截器
+feat(search): 商品搜索接入 Elasticsearch 并支持高亮
+perf(search): 搜索建议改用前缀树，响应时间 120ms 降到 35ms
+fix(search): 修复中文分词未加载自定义词典
+feat(notify): 新增站内信与短信双通道通知
+fix(notify): 修复消息重投导致用户收到重复短信
+feat(report): 新增销售日报导出 Excel
+fix(report): 修复导出大数据量时 OOM
+refactor(report): 导出改为流式写入，内存占用下降 90%
+feat(admin): 后台支持批量上下架商品
+feat(admin): 新增操作审计日志
+fix(admin): 修复权限变更后缓存未失效
+chore(config): 统一配置中心命名空间
+feat(cache): 引入多级缓存，本地 + Redis
+fix(cache): 修复缓存击穿导致数据库瞬时压力过高
+perf(cache): 热点 key 自动预热
+feat(mq): 订单创建改为发送领域事件
+fix(mq): 修复消息消费失败后未进入死信队列
+refactor(mq): 消费逻辑抽象为模板方法，消除重复代码
+feat(monitor): 接入 Prometheus 指标暴露
+feat(monitor): 新增慢 SQL 与慢接口告警
+fix(monitor): 修复链路追踪埋点丢失父 span
+feat(file): 文件上传支持分片与断点续传
+fix(file): 修复大文件上传超时
+feat(export): 支持异步导出并回写下载链接
+refactor(export): 导出任务状态机抽离为独立模块
+feat(account): 账号支持绑定多个第三方登录
+fix(account): 修复解绑最后一种登录方式未拦截
+perf(db): 订单表按用户 ID 分表，单表数据量下降 80%
+feat(db): 新增数据归档任务
+fix(db): 修复分页查询深翻页性能问题
+chore: 统一日志格式为 JSON
+feat(api): 新增接口版本号与兼容策略
+fix(api): 修复参数校验异常未返回字段名
+refactor(api): 统一响应体结构
+feat(i18n): 支持中英文错误提示
+fix(i18n): 修复时区错误导致的时间显示偏差
+feat(security): 新增敏感字段加密存储
+fix(security): 修复日志打印明文手机号
