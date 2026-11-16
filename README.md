@@ -1,0 +1,61 @@
+# commit-assistant
+
+把 `git diff` 写成一条 Conventional Commit，模型跑在本机（Ollama）或者任意 OpenAI 兼容接口上。
+
+做这个是因为我自己提交经常写 `update`、`fix bug`，过两周回头看 log 完全记不起改了什么。与其每次想 prefix，不如让模型照着仓库里已有的提交风格写一条，再拿规则校验一遍。
+
+## 跑起来
+
+JDK 17，Maven 3.6+。
+
+```bash
+mvn -DskipTests package
+java -jar target/commit-assistant.jar
+```
+
+打开 http://localhost:8099 ，左边粘一段 diff，点生成。
+
+默认 `commitcraft.provider=mock`，用一个规则实现顶替模型，不需要装任何模型就能看到整条链路（解析 → 过滤 → 检索 → 拼提示词 → 校验）。想接真模型，改 `src/main/resources/application.yml`：
+
+```yaml
+commitcraft:
+  provider: ollama          # 或 openai-compatible
+  ollama:
+    base-url: http://localhost:11434
+    model: qwen2.5-coder:7b
+```
+
+`openai-compatible` 走的是 `/chat/completions`，DeepSeek、通义、Moonshot、vLLM 都是这个协议，填 base-url 和 api-key 就能用。模型名、温度、超时都在同一个文件里。
+
+## 接口
+
+- `POST /api/commit` —— 传 `{"diff": "...", "note": "可选"}`，返回提交信息、校验结果、以及这次进去的上下文统计（文件数、裁剪后字符数、脱敏了几处）
+- `POST /api/commit/stream` —— 同样的参数，SSE 流式返回，事件顺序是 `meta` → 若干 `delta` → `done`
+- `POST /api/eval` —— 跑 `samples/eval-set.txt` 里的 30 条用例，给出合规率和 type 命中率
+- `GET /api/stats` —— 当前 provider、检索模式、语料条数、缓存条数
+
+## 代码在哪儿
+
+```
+core/diff/        diff 解析、噪声过滤、按预算渲染
+core/retrieval/   BM25、向量检索、RRF 混合
+core/prompt/      提示词拼装与自修复
+core/llm/         Ollama / OpenAI 兼容 / Mock 三个实现
+core/validate/    Conventional Commits 校验
+service/          组装：预处理 → 检索 → 生成 → 校验 → 缓存
+```
+
+检索的语料默认是 `samples/commit-history.txt`（68 条示例提交）。换成自己仓库的历史更准：
+
+```bash
+git log --pretty=format:%s -n 500 > my-history.txt
+```
+
+然后把 `commitcraft.retrieval.history-path` 指过去。
+
+## 已知问题
+
+- 本机 16G 内存 + 8G 显存跑 7B 会 OOM，只能用 1.5B，效果明显下降（30 条用例合规 21/30、type 命中 16/30）。7B 的完整结果我这里复现不了。
+- 检索默认只用 BM25。向量检索要 Ollama 的 `nomic-embed-text`，第一次请求会逐条 embed，68 条大概一分钟，所以默认没开。
+- 只有 Web 页面，IDE 插件没做。
+- `samples/eval-set.txt` 是我自己写的 30 条，覆盖面有限，不能当通用指标。
