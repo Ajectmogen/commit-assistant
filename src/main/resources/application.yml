@@ -12,14 +12,14 @@ spring:
       request-timeout: 300000
 
 commitcraft:
-  # mock：不联网、不装模型即可跑通全链路（方便 clone 后立刻看效果）
-  # ollama：本地私有化部署
-  # openai-compatible：DeepSeek / 通义 / Moonshot / vLLM 等任意兼容接口
-  provider: ollama
+  # mock：规则实现，不联网、不装模型就能跑通整条链路，clone 后可直接看效果
+  # ollama：本地模型；openai-compatible：DeepSeek / 通义 / Moonshot / vLLM 等兼容接口
+  provider: mock
 
   ollama:
     base-url: http://localhost:11434
-    model: qwen2.5-coder:7b
+    # 16G 内存 + 8G 显存的机器上 7B 容易 OOM，示例先用 1.5B
+    model: qwen2.5-coder:1.5b
     embed-model: nomic-embed-text
     temperature: 0.2
     max-tokens: 400

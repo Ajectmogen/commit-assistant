@@ -9,7 +9,7 @@
 JDK 17，Maven 3.6+。
 
 ```bash
-mvn -DskipTests package
+mvn -DskipTests package      # 依赖下载慢的话：mvn -s settings-mirror.xml -DskipTests package
 java -jar target/commit-assistant.jar
 ```
 
@@ -22,7 +22,7 @@ commitcraft:
   provider: ollama          # 或 openai-compatible
   ollama:
     base-url: http://localhost:11434
-    model: qwen2.5-coder:7b
+    model: qwen2.5-coder:1.5b
 ```
 
 `openai-compatible` 走的是 `/chat/completions`，DeepSeek、通义、Moonshot、vLLM 都是这个协议，填 base-url 和 api-key 就能用。模型名、温度、超时都在同一个文件里。
@@ -31,7 +31,7 @@ commitcraft:
 
 - `POST /api/commit` —— 传 `{"diff": "...", "note": "可选"}`，返回提交信息、校验结果、以及这次进去的上下文统计（文件数、裁剪后字符数、脱敏了几处）
 - `POST /api/commit/stream` —— 同样的参数，SSE 流式返回，事件顺序是 `meta` → 若干 `delta` → `done`
-- `POST /api/eval` —— 跑 `samples/eval-set.txt` 里的 30 条用例，给出合规率和 type 命中率
+- `POST /api/eval` —— 跑 `src/main/resources/samples/eval-set.txt` 里的 30 条用例，给出合规率和 type 命中率
 - `GET /api/stats` —— 当前 provider、检索模式、语料条数、缓存条数
 
 ## 代码在哪儿
@@ -45,7 +45,7 @@ core/validate/    Conventional Commits 校验
 service/          组装：预处理 → 检索 → 生成 → 校验 → 缓存
 ```
 
-检索的语料默认是 `samples/commit-history.txt`（68 条示例提交）。换成自己仓库的历史更准：
+检索的语料默认是 `src/main/resources/samples/commit-history.txt`（68 条示例提交）。换成自己仓库的历史更准：
 
 ```bash
 git log --pretty=format:%s -n 500 > my-history.txt

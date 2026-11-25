@@ -10,7 +10,7 @@ echo ============================================
 
 if not exist "target\commit-assistant.jar" (
   echo [ERROR] target\commit-assistant.jar not found.
-  echo         Build it first:  mvn -s settings-mirror.xml -o package
+  echo         Build it first:  mvn -s settings-mirror.xml -DskipTests package
   pause
   exit /b 1
 )
