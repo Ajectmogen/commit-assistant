@@ -67,7 +67,7 @@ git log --pretty=format:%s -n 500 > my-history.txt
 
 ## 已知问题
 
-- 本机 16G 内存 + 8G 显存跑 7B 会 OOM，只能用 1.5B，效果明显下降（30 条用例合规 27/30、type 命中 15~18/30，1.5B 对 type 白名单的服从度不稳定；调整提示词和归一化规则之前合规约 21/30）。
+- 本机 16G 内存 + 8G 显存跑 7B 会 OOM，只能用 1.5B，效果明显下降。30 条用例合规 27/30，type 命中在 15~18/30 之间波动，主要是 1.5B 对 type 白名单的服从度不稳定；调整提示词和归一化规则之前合规约 21/30。
 - 检索默认只用 BM25。向量检索要 Ollama 的 `nomic-embed-text`，第一次请求会逐条 embed，68 条大概一分钟，所以默认没开。
 - IDE 集成用 External Tools 和 prepare-commit-msg 钩子实现，没有单独做插件。
 - `samples/eval-set.txt` 是我自己写的 30 条，覆盖面有限，不能当通用指标。
