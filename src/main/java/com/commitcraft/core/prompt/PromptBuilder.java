@@ -48,22 +48,29 @@ public final class PromptBuilder {
     /** 组装用户提示词。 */
     public String userPrompt(String renderedDiff, List<String> similarCommits, String userNote) {
         StringBuilder sb = new StringBuilder(512);
-        sb.append("以下是本次代码变更（已过滤 lock/构建产物等噪声文件，敏感信息已脱敏）：\n\n");
-        sb.append("```diff\n").append(renderedDiff == null ? "" : renderedDiff.strip()).append("\n```\n");
-
+        // 小模型更关注末尾内容，把 diff 放在参考样本之后，避免照抄样本里的模块名和动作。
         if (similarCommits != null && !similarCommits.isEmpty()) {
-            sb.append("\n这个仓库历史上的提交风格参考（不要照抄内容，只对齐风格与粒度）：\n");
+            sb.append("下面是这个仓库历史上的几条提交信息，只用来对齐风格（措辞、大小写、scope 习惯），"
+                    + "不要复用其中的内容：\n");
             int limit = Math.min(similarCommits.size(), MAX_SNIPPET_ITEMS);
             for (int i = 0; i < limit; i++) {
                 sb.append(i + 1).append(". ").append(oneLine(similarCommits.get(i))).append('\n');
             }
+            sb.append('\n');
+        }
+        sb.append("以下是本次要写的代码变更（已过滤 lock/构建产物等噪声文件，敏感信息已脱敏）：\n\n");
+        sb.append("```diff\n").append(renderedDiff == null ? "" : renderedDiff.strip()).append("\n```\n");
+
+        // 只改注释的变更补充一条事实说明，避免小模型判成 feat。
+        if (isCommentOnly(renderedDiff)) {
+            sb.append("\n补充事实：本次改动只涉及注释与说明文字，没有改变代码行为。\n");
         }
 
         if (userNote != null && !userNote.isBlank()) {
             sb.append("\n提交者补充说明（优先采纳）：\n").append(userNote.strip()).append('\n');
         }
 
-        sb.append("\n请直接输出这一条提交信息。");
+        sb.append("\n请只根据上面这段 diff 输出一条提交信息，不要照搬历史里的模块名或动作。");
         return sb.toString();
     }
 
@@ -88,6 +95,36 @@ public final class PromptBuilder {
 
     public int maxSubjectLength() {
         return maxSubjectLength;
+    }
+
+    /** 判断渲染后的 diff 是否只包含注释增删，跳过渲染头、文件名行和空行。 */
+    public static boolean isCommentOnly(String rendered) {
+        if (rendered == null || rendered.isBlank()) {
+            return false;
+        }
+        boolean sawChange = false;
+        for (String line : rendered.split("\n")) {
+            if (line.isEmpty()) {
+                continue;
+            }
+            char first = line.charAt(0);
+            if (first != '+' && first != '-') {
+                continue;
+            }
+            if (line.startsWith("+++") || line.startsWith("---")) {
+                continue;
+            }
+            String body = line.substring(1).strip();
+            if (body.isEmpty()) {
+                continue;
+            }
+            sawChange = true;
+            if (!(body.startsWith("//") || body.startsWith("/*") || body.startsWith("*")
+                    || body.startsWith("#") || body.startsWith("<!--"))) {
+                return false;
+            }
+        }
+        return sawChange;
     }
 
     private String oneLine(String commit) {
