@@ -13,7 +13,7 @@ import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
-/** MockClient 不是"随便糊一个字符串"，它是默认 provider： 前端演示、评测集、以及没有 GPU 的机器上，跑的就是它 */
+/** MockClient 是默认 provider，前端演示、评测集和无 GPU 环境都依赖它。 */
 class MockClientTest {
 
     private static final String FIX_DIFF = """
@@ -51,10 +51,12 @@ class MockClientTest {
     @Test
     @DisplayName("修复类 diff 产出 fix 并且通过格式校验")
     void producesValidFixMessage() {
-        // 真实链路里"这次在修什么"往往由提交者的补充说明给出，测试沿同一结构拼提示词
-        String prompt = promptOf(FIX_DIFF)
+        // 按运行时提示词结构拼接，修复意图放在补充说明里
+        String prompt = "下面是这个仓库历史上的几条提交信息，只用来对齐风格，不要复用其中的内容：\n"
+                + "1. chore(build): 升级 maven 插件版本\n"
+                + "\n以下是本次要写的代码变更：\n\n```diff\n" + promptOf(FIX_DIFF) + "\n```\n"
                 + "\n提交者补充说明（优先采纳）：\n修复订单金额为空导致的空指针\n"
-                + "\n请直接输出这一条提交信息。";
+                + "\n请只根据上面这段 diff 输出一条提交信息，不要照搬历史里的模块名或动作。";
 
         String message = new MockClient().compose(prompt);
 
@@ -85,11 +87,11 @@ class MockClientTest {
     @Test
     @DisplayName("历史提交参考章节不能把 feat 污染成 fix")
     void retrievalSectionDoesNotPolluteType() {
-        String polluted = promptOf(FEAT_DIFF)
-                + "\n这个仓库历史上的提交风格参考：\n"
-                + "- fix(order): 修复订单金额为空导致的结算异常\n"
-                + "- fix(api): 修复参数校验异常未返回字段名\n"
-                + "\n请直接输出这一条提交信息。";
+        String polluted = "下面是这个仓库历史上的几条提交信息，只用来对齐风格，不要复用其中的内容：\n"
+                + "1. fix(order): 修复订单金额为空导致的结算异常\n"
+                + "2. fix(api): 修复参数校验异常未返回字段名\n"
+                + "\n以下是本次要写的代码变更：\n\n```diff\n" + promptOf(FEAT_DIFF) + "\n```\n"
+                + "\n请只根据上面这段 diff 输出一条提交信息，不要照搬历史里的模块名或动作。";
 
         String message = new MockClient().compose(polluted);
 
@@ -98,7 +100,7 @@ class MockClientTest {
     }
 
     @Test
-    @DisplayName("level=\"debug\" 不能被当成 bug 关键词（真实踩过的坑）")
+    @DisplayName("level=\"debug\" 不能被当成 bug 关键词")
     void debugIsNotABugKeyword() {
         String logback = """
                 diff --git a/src/main/resources/logback-spring.xml b/src/main/resources/logback-spring.xml

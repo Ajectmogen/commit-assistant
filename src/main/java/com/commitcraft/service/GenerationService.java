@@ -19,6 +19,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /** 生成编排：预处理 → 检索 → 组装提示词 → 调用模型 → 校验 → 自修复 → 缓存 */
 @Service
@@ -142,8 +143,7 @@ public class GenerationService {
 
         int remaining = Math.max(0, props.getGeneration().getRepairAttempts());
 
-        // 照抄时先做一次「无检索重试」：让模型改自己刚复读过的句子几乎必然失败，
-        // 直接去掉 few-shot 重新生成反而更有效（实测 1.5B 从复读变成 fix: 添加订单参数校验）。
+        // 照抄时先做一次无检索重试，让模型在去掉参考样本的前提下重新生成。
         if (!check.valid() && hasCopyError(check) && remaining-- > 0) {
             log.info("检测到照抄检索样本，回退到无检索模式重试");
             try {
@@ -172,8 +172,43 @@ public class GenerationService {
                     ConventionalCommitValidator.validate(current, props.getGeneration().getMaxSubjectLength()));
         }
 
+        String refined = forceDocsIfCommentOnly(current, prepared);
+        refined = dropDuplicateScope(refined);
+        if (!refined.equals(current)) {
+            log.info("按规则修正提交信息：{}", refined);
+            current = refined;
+            check = ConventionalCommitValidator.validate(current, props.getGeneration().getMaxSubjectLength());
+        }
+
         return new GenerationResult(current, check.valid(), check.errors(), llm.name(), retrieved,
                 System.currentTimeMillis() - startedAt, false, attempts);
+    }
+
+    /** 只改注释的变更按规则判为 docs，不依赖模型判断。 */
+    private String forceDocsIfCommentOnly(String message, PreparedDiff prepared) {
+        if (message == null || message.isBlank() || prepared == null
+                || !PromptBuilder.isCommentOnly(prepared.rendered())) {
+            return message;
+        }
+        if ("docs".equals(ConventionalCommitValidator.extractType(message))) {
+            return message;
+        }
+        String fixed = message.replaceFirst("^[a-z]+(?=\\()", "docs");
+        if (fixed.equals(message)) {
+            fixed = message.replaceFirst("^[a-z]+(?=:)", "docs");
+        }
+        return fixed;
+    }
+
+    private static final Pattern DUPLICATE_SCOPE =
+            Pattern.compile("^([a-z]+)\\(\\1\\)(!)?(:.*)$", Pattern.DOTALL);
+
+    /** `docs(docs): xxx` 这种 scope 与 type 重复的，把括号去掉 */
+    private static String dropDuplicateScope(String message) {
+        if (message == null || message.isEmpty()) {
+            return message;
+        }
+        return DUPLICATE_SCOPE.matcher(message).replaceFirst("$1$2$3");
     }
 
     private static final double COPY_SIMILARITY = 0.8;

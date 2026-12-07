@@ -14,7 +14,8 @@ public final class MockClient implements LlmClient {
     private static final Pattern FILE_LINE =
             Pattern.compile("(?m)^(\\S+)\\s+\\[(ADDED|MODIFIED|DELETED|RENAMED)]");
 
-    private static final String RETRIEVAL_MARKER = "这个仓库历史上的提交风格参考";
+    private static final String HISTORY_MARKER = "下面是这个仓库历史上的几条提交信息";
+    private static final String DIFF_MARKER = "以下是本次要写的代码变更";
 
     private static final String[][] TYPE_HINTS = {
             {"fix", "bug", "修复", "错误", "异常", "空指针", "crash"},
@@ -27,6 +28,14 @@ public final class MockClient implements LlmClient {
             {"style", "格式", "缩进", "空白", "whitespace"},
             {"feat", "新增", "支持", "feature"},
     };
+
+    /** 弱信号词，主表全部未命中时才参与判断，避免把 refactor、feat 误判成 fix。 */
+    private static final String[][] WEAK_HINTS = {
+            {"fix", "为空", "无法", "判空", "空判断", "guard", "校验"},
+    };
+
+    /** 从 DiffRender 输出的 symbols 行取第一个符号作为 subject 线索。 */
+    private static final Pattern SYMBOLS_LINE = Pattern.compile("symbols:\\s*([^\\n]+)");
 
     @Override
     public String name() {
@@ -65,7 +74,7 @@ public final class MockClient implements LlmClient {
 
         String type = detectType(signal, kinds);
         String scope = detectScope(paths);
-        String subject = subject(paths, kinds);
+        String subject = subject(paths, kinds, signal);
 
         StringBuilder sb = new StringBuilder();
         sb.append(type);
@@ -87,18 +96,23 @@ public final class MockClient implements LlmClient {
         return sb.toString().trim();
     }
 
-    /** 去掉提示词里的"历史提交参考"章节再做关键词判断 */
+    /** 截取提示词中的 diff 章节，排除历史样本对关键词判断的干扰。 */
     private String signalText(String prompt) {
         if (prompt == null) {
             return "";
         }
-        int refStart = prompt.indexOf(RETRIEVAL_MARKER);
+        // 参考样本排在 diff 之前，从 diff 章节起截取即可排除样本内容。
+        int diffStart = prompt.indexOf(DIFF_MARKER);
+        if (diffStart >= 0) {
+            return prompt.substring(diffStart);
+        }
+        int refStart = prompt.indexOf(HISTORY_MARKER);
         if (refStart < 0) {
             return prompt;
         }
         int refEnd = prompt.indexOf("\n提交者补充说明", refStart);
         if (refEnd < 0) {
-            refEnd = prompt.indexOf("\n请直接输出", refStart);
+            refEnd = prompt.indexOf("\n请只根据", refStart);
         }
         if (refEnd < 0) {
             refEnd = prompt.length();
@@ -108,14 +122,26 @@ public final class MockClient implements LlmClient {
 
     private String detectType(String prompt, Set<String> kinds) {
         String lower = prompt == null ? "" : prompt.toLowerCase(Locale.ROOT);
-        for (String[] group : TYPE_HINTS) {
+        String strong = matchGroup(lower, TYPE_HINTS);
+        if (strong != null) {
+            return strong;
+        }
+        String weak = matchGroup(lower, WEAK_HINTS);
+        if (weak != null) {
+            return weak;
+        }
+        return kinds.contains("ADDED") ? "feat" : "chore";
+    }
+
+    private static String matchGroup(String lower, String[][] groups) {
+        for (String[] group : groups) {
             for (int i = 1; i < group.length; i++) {
                 if (hits(lower, group[i])) {
                     return group[0];
                 }
             }
         }
-        return kinds.contains("ADDED") ? "feat" : "chore";
+        return null;
     }
 
     /** 关键词命中判断 */
@@ -146,7 +172,7 @@ public final class MockClient implements LlmClient {
         return leaf.length() > 24 ? leaf.substring(0, 24) : leaf.toLowerCase(Locale.ROOT);
     }
 
-    private String subject(List<String> paths, Set<String> kinds) {
+    private String subject(List<String> paths, Set<String> kinds, String signal) {
         if (paths.isEmpty()) {
             return "update project files";
         }
@@ -156,10 +182,30 @@ public final class MockClient implements LlmClient {
         if (paths.size() == 1 && kinds.size() == 1 && kinds.contains("ADDED")) {
             return "add " + simpleName(paths.get(0));
         }
+        // 多文件改动通常是主文件加配套文件，用主文件的方法名做 subject 比罗列文件数更具体
+        String symbol = firstSymbol(signal);
+        if (!symbol.isEmpty()) {
+            return "guard " + symbol;
+        }
         if (paths.size() == 1) {
             return "update " + simpleName(paths.get(0));
         }
         return "update " + paths.size() + " files";
+    }
+
+    /** 取 symbols 行的第一个符号。 */
+    private String firstSymbol(String signal) {
+        Matcher m = SYMBOLS_LINE.matcher(signal);
+        if (!m.find()) {
+            return "";
+        }
+        for (String token : m.group(1).split(",")) {
+            String s = token.trim();
+            if (!s.isEmpty() && !s.equals(",") && s.length() <= 32) {
+                return s;
+            }
+        }
+        return "";
     }
 
     private String simpleName(String path) {
