@@ -3,6 +3,7 @@ package com.commitcraft.core.validate;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -16,6 +17,12 @@ public final class ConventionalCommitValidator {
 
     private static final Pattern HEADER = Pattern.compile(
             "^([a-z]+)(?:\\(([a-z0-9][a-z0-9._/-]{0,31})\\))?(!)?: (\\S.*)$");
+
+    /** 宽松版头部，用于提取 scope 并归一化，之后再交给 HEADER 严格校验。 */
+    private static final Pattern HEADER_PARTS = Pattern.compile(
+            "^([a-z]+)\\(([^)]*)\\)(!)?: (.*)$");
+
+    private static final int MAX_SCOPE_LENGTH = 32;
 
     private static final int MAX_BODY_LINE = 100;
 
@@ -39,7 +46,7 @@ public final class ConventionalCommitValidator {
         // 1. 去掉首尾的 ``` / ```text / ```java 代码块
         text = text.replaceAll("(?s)^```[a-zA-Z]*\\s*", "").replaceAll("(?s)\\s*```$", "");
 
-        // 2. 去掉模型爱加的开场白
+        // 2. 去掉模型附加的开场白
         text = text.replaceAll("(?i)^(here is|here's|this is|the commit message is)[^\\n]*:\\s*", "");
         text = text.replaceAll("^(提交信息|Commit Message|commit message)[:：]\\s*", "");
 
@@ -69,7 +76,50 @@ public final class ConventionalCommitValidator {
                 lastBlank = false;
             }
         }
-        return String.join("\n", kept).trim();
+        return fixScope(String.join("\n", kept).trim());
+    }
+
+    /** 把模型写进 scope 的完整路径修剪成模块名，避免为格式问题重新生成。 */
+    private static String fixScope(String text) {
+        if (text.isEmpty()) {
+            return text;
+        }
+        int newline = text.indexOf('\n');
+        String header = newline < 0 ? text : text.substring(0, newline);
+        String rest = newline < 0 ? "" : text.substring(newline);
+
+        Matcher m = HEADER_PARTS.matcher(header);
+        if (!m.matches()) {
+            return text;
+        }
+        String scope = m.group(2) == null ? "" : m.group(2).trim();
+        if (scope.isEmpty()) {
+            return text;
+        }
+        // 有目录时取所在目录名，只有文件名时去掉扩展名
+        scope = scope.replace('\\', '/');
+        int lastSlash = scope.lastIndexOf('/');
+        String last = lastSlash >= 0 ? scope.substring(lastSlash + 1) : scope;
+        if (last.matches("(?i).+\\.[a-z0-9]{1,8}")) {
+            scope = lastSlash > 0 ? scope.substring(0, lastSlash) : last.replaceAll("(?i)\\.[a-z0-9]{1,8}$", "");
+            int parent = scope.lastIndexOf('/');
+            if (parent >= 0) {
+                scope = scope.substring(parent + 1);
+            }
+        } else if (lastSlash >= 0) {
+            scope = last;
+        }
+        scope = scope.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9._-]", "");
+        if (scope.length() > MAX_SCOPE_LENGTH) {
+            scope = scope.substring(0, MAX_SCOPE_LENGTH);
+        }
+        String bang = m.group(3) == null ? "" : m.group(3);
+        // 中文句号是输入法噪声，英文句号仍交由校验器报错
+        String subject = m.group(4).replaceAll("。\\s*$", "").trim();
+        if (scope.isEmpty()) {
+            return m.group(1) + bang + ": " + subject + rest;
+        }
+        return m.group(1) + "(" + scope + ")" + bang + ": " + subject + rest;
     }
 
     public static Result validate(String message, int maxSubjectLength) {

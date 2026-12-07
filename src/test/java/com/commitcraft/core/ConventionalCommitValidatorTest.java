@@ -93,4 +93,22 @@ class ConventionalCommitValidatorTest {
         assertThat(ConventionalCommitValidator.allowedTypes())
                 .contains("feat", "fix", "refactor", "perf", "test", "docs", "build", "ci", "style", "chore");
     }
+
+    @Test
+    @DisplayName("scope 写成完整路径时自动修剪成模块名")
+    void trimsFullPathScope() {
+        var r = ConventionalCommitValidator.validate(
+                "fix(src/main/java/com/demo/order/OrderService.java): 金额为空时抛异常", MAX);
+        assertThat(r.valid()).isTrue();
+        assertThat(r.normalized()).startsWith("fix(order): ");
+        assertThat(r.errors()).isEmpty();
+    }
+
+    @Test
+    @DisplayName("scope 里的大写与非法字符被规范化，正文保持不变")
+    void normalizesScopeCase() {
+        var r = ConventionalCommitValidator.validate("docs(README.md): 补充使用说明\n\n- 第一步", MAX);
+        assertThat(r.valid()).isTrue();
+        assertThat(r.normalized()).isEqualTo("docs(readme): 补充使用说明\n\n- 第一步");
+    }
 }
