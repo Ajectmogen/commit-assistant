@@ -34,6 +34,18 @@ commitcraft:
 - `POST /api/eval` —— 跑 `src/main/resources/samples/eval-set.txt` 里的 30 条用例，给出合规率和 type 命中率
 - `GET /api/stats` —— 当前 provider、检索模式、语料条数、缓存条数
 
+## 接到真实 git
+
+`tools/commitcraft.py` 从暂存区读取 `git diff`，交给本地服务生成提交信息。三个常用命令：
+
+```bat
+python tools\commitcraft.py suggest
+python tools\commitcraft.py commit
+python tools\commitcraft.py install path\to\repo
+```
+
+`suggest` 只打印建议，`commit` 用生成结果直接提交，`install` 在目标仓库写入 prepare-commit-msg 钩子，执行 `git commit` 时自动填好草稿。用了 `-m` 时钩子不介入；服务没启动或超时会静默跳过，不让提交失败。安装步骤和 IDEA External Tools、VS Code tasks 的配置见 [docs/真实接入.md](docs/真实接入.md)。
+
 ## 代码在哪儿
 
 ```
@@ -55,7 +67,7 @@ git log --pretty=format:%s -n 500 > my-history.txt
 
 ## 已知问题
 
-- 本机 16G 内存 + 8G 显存跑 7B 会 OOM，只能用 1.5B，效果明显下降（30 条用例合规 21/30、type 命中 16/30）。7B 的完整结果我这里复现不了。
+- 本机 16G 内存 + 8G 显存跑 7B 会 OOM，只能用 1.5B，效果明显下降（30 条用例合规 27/30、type 命中 15~18/30，1.5B 对 type 白名单的服从度不稳定；调整提示词和归一化规则之前合规约 21/30）。
 - 检索默认只用 BM25。向量检索要 Ollama 的 `nomic-embed-text`，第一次请求会逐条 embed，68 条大概一分钟，所以默认没开。
-- 只有 Web 页面，IDE 插件没做。
+- IDE 集成用 External Tools 和 prepare-commit-msg 钩子实现，没有单独做插件。
 - `samples/eval-set.txt` 是我自己写的 30 条，覆盖面有限，不能当通用指标。
